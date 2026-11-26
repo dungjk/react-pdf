@@ -1,17 +1,28 @@
+import './libpdf-polyfills';
+import './sync-font-stores';
 import './index.css';
 
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PDFViewer } from '@react-pdf/renderer';
+import { PDFViewer as LibpdfPDFViewer } from '@react-pdf/renderer-libpdf';
 
 import EXAMPLES from './examples';
 import SVGViewer from './svg-viewer';
 
-// URL is `#<id>` for PDF (unchanged) or `#<id>/svg` for the SVG backend.
-const parseHash = (raw) => {
-  const [id, mode] = raw.split('/');
-  return { id: id || 'page-wrap', mode: mode === 'svg' ? 'svg' : 'pdf' };
+type PreviewMode = 'pdf' | 'svg' | 'pdfjs';
+
+// URL is `#<id>` for PDF, `#<id>/svg`, or `#<id>/pdfjs`.
+const parseHash = (raw: string): { id: string; mode: PreviewMode } => {
+  const [id, segment] = raw.split('/');
+  let mode: PreviewMode = 'pdf';
+  if (segment === 'svg') mode = 'svg';
+  else if (segment === 'pdfjs') mode = 'pdfjs';
+  return { id: id || 'page-wrap', mode };
 };
+
+const modePath = (mode: PreviewMode) =>
+  mode === 'svg' ? '/svg' : mode === 'pdfjs' ? '/pdfjs' : '';
 
 const ExamplesPage = () => {
   const [{ id, mode }, setLocation] = useState(
@@ -21,15 +32,19 @@ const ExamplesPage = () => {
   const index = EXAMPLES.findIndex((example) => example.id === id);
 
   useEffect(() => {
-    const listener = (event) =>
-      setLocation(parseHash(event.target.location.hash.substring(1)));
+    const syncLocation = () =>
+      setLocation(parseHash(window.location.hash.substring(1)));
 
-    window.addEventListener('popstate', listener);
+    window.addEventListener('hashchange', syncLocation);
+    window.addEventListener('popstate', syncLocation);
 
-    return () => window.removeEventListener('popstate', listener);
-  });
+    return () => {
+      window.removeEventListener('hashchange', syncLocation);
+      window.removeEventListener('popstate', syncLocation);
+    };
+  }, []);
 
-  const { Document } = EXAMPLES[index];
+  const { Document } = EXAMPLES[index] ?? EXAMPLES[0];
 
   return (
     <main className="w-screen h-screen flex">
@@ -47,6 +62,12 @@ const ExamplesPage = () => {
           >
             SVG
           </a>
+          <a
+            href={`#${id}/pdfjs`}
+            className={`flex-1 text-center py-2 ${mode === 'pdfjs' ? 'bg-slate-300 font-semibold' : 'hover:bg-slate-200'}`}
+          >
+            PDFJS
+          </a>
         </div>
 
         <ul className="overflow-auto">
@@ -56,7 +77,7 @@ const ExamplesPage = () => {
               className="hover:bg-slate-200 w-full px-4 py-1 cursor-pointer transition-all border-b border-slate-300 flex"
             >
               <a
-                href={`#${example.id}${mode === 'svg' ? '/svg' : ''}`}
+                href={`#${example.id}${modePath(mode)}`}
                 className="flex-1"
               >
                 {example.name}
@@ -69,6 +90,10 @@ const ExamplesPage = () => {
       <div key={`${id}/${mode}`} className="h-full flex-1">
         {mode === 'svg' ? (
           <SVGViewer Document={Document} />
+        ) : mode === 'pdfjs' ? (
+          <LibpdfPDFViewer showToolbar={false} className="size-full">
+            <Document />
+          </LibpdfPDFViewer>
         ) : (
           <PDFViewer showToolbar={false} className="size-full">
             <Document />
